@@ -1,0 +1,28 @@
+{
+  "name": "brawn-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @brawn/web",
+    "build": "npm run build -w @brawn/core && npm run build -w @brawn/live && npm run build -w @brawn/web",
+    "test": "npm run test -w @brawn/core && npm run test -w @brawn/live && npm run test -w @brawn/web",
+    "sync-contract": "node scripts/sync-contract.mjs",
+    "typecheck": "npm run typecheck -w @brawn/core && npm run typecheck -w @brawn/live && npm run typecheck -w @brawn/web",
+    "preview": "npm run preview -w @brawn/web"
+  },
+  "dependencies": {
+    "@libp2p/peer-id": "^6.0.11",
+    "@noble/curves": "^2.2.0",
+    "comunitis-client": "file:../comunitis-root/comunitis-client-js"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.0",
+    "vitest": "^4.1.12"
+  }
+}

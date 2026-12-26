@@ -1,0 +1,139 @@
+/* Brawn design tokens — initialized with the local ui-ux-pro-max skill and
+   refined for long-session chat in design-system/brawn/pages/app-shell.md. */
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+:root {
+  color-scheme: light;
+  --font-sans: 'Plus Jakarta Sans', 'Avenir Next', 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  --bg: #f0f6f4;
+  --surface: #ffffff;
+  --surface-2: #f7fbfa;
+  --surface-3: #e8f1ee;
+  --message-hover: #e9f2ef;
+  --code-bg: #102c29;
+  --code-fg: #e7f6f2;
+  --code-border: #1c403b;
+
+  --text: #14322e;
+  --text-2: #3c5953;
+  --muted: #647d77;
+  --border: #d8e5e1;
+  --border-strong: #b9d0ca;
+
+  --primary: #0d766e;
+  --primary-hover: #0a635d;
+  --on-primary: #ffffff;
+  --primary-soft: #dff2ee;
+  --primary-soft-text: #0b5c56;
+  --focus-soft: rgba(13, 148, 136, 0.24);
+
+  --accent: #b8420a;
+  --accent-solid: #ea580c;
+  --on-accent: #221004;
+  --accent-soft: #ffedd8;
+  --unread-bg: #fffaf3;
+  --unread-border: #f5cba7;
+
+  --danger: #b42318;
+  --on-danger: #ffffff;
+  --danger-soft: #fde8e6;
+  --success: #157347;
+  --success-soft: #e2f4ea;
+  --warning: #8a5300;
+
+  --sidebar-bg: #0e3a36;
+  --sidebar-bg-2: #0a2d2a;
+  --rail-bg: #0a2c29;
+  --sidebar-text: #edf8f5;
+  --sidebar-muted: #9fc3bd;
+  --sidebar-hover: rgba(255, 255, 255, 0.075);
+  --sidebar-active: #1b534c;
+  --sidebar-border: rgba(255, 255, 255, 0.11);
+
+  --hero-bg: #0e3a36;
+  --hero-text: #f6fbf9;
+  --hero-muted: #b2d3cd;
+  --hero-accent: #fb923c;
+  --hero-soft: rgba(255, 255, 255, 0.09);
+
+  --shadow-sm: 0 1px 2px rgba(7, 36, 32, 0.06);
+  --shadow-md: 0 8px 24px rgba(7, 36, 32, 0.1);
+  --shadow-lg: 0 24px 64px rgba(3, 22, 20, 0.22);
+
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+
+  --rail-width: 72px;
+  --sidebar-width: 280px;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #081614;
+  --surface: #0f211e;
+  --surface-2: #132a26;
+  --surface-3: #1a3631;
+  --message-hover: #122722;
+  --code-bg: #06110f;
+  --code-fg: #e7f6f2;
+  --code-border: #1c352f;
+
+  --text: #e9f4f1;
+  --text-2: #b6cfca;
+  --muted: #86a49e;
+  --border: #203b36;
+  --border-strong: #34564f;
+
+  --primary: #39d3c0;
+  --primary-hover: #62e3d4;
+  --on-primary: #04201c;
+  --primary-soft: #103b36;
+  --primary-soft-text: #8ee7da;
+  --focus-soft: rgba(45, 212, 191, 0.28);
+
+  --accent: #fdba74;
+  --accent-solid: #fb923c;
+  --on-accent: #221004;
+  --accent-soft: #3b2715;
+  --unread-bg: #1a211d;
+  --unread-border: #5a3b22;
+
+  --danger: #f87171;
+  --on-danger: #2b0707;
+  --danger-soft: #3c1b1b;
+  --success: #5bd68f;
+  --success-soft: #103122;
+  --warning: #fbbf24;
+
+  --sidebar-bg: #071412;
+  --sidebar-bg-2: #06100e;
+  --rail-bg: #050e0c;
+  --sidebar-text: #eaf6f3;
+  --sidebar-muted: #8eada7;
+  --sidebar-hover: rgba(255, 255, 255, 0.06);
+  --sidebar-active: #153b35;
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+
+  --hero-bg: #0d2c28;
+  --hero-text: #f2fbf8;
+  --hero-muted: #a5c8c1;
+  --hero-accent: #fdba74;
+  --hero-soft: rgba(255, 255, 255, 0.07);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 8px 26px rgba(0, 0, 0, 0.36);
+  --shadow-lg: 0 28px 70px rgba(0, 0, 0, 0.6);
+}
+
+.avatar--teal { background: #0f766e; color: #f0fdfa; }
+.avatar--orange { background: #c2410c; color: #fff7ed; }
+.avatar--violet { background: #6d28d9; color: #f5f3ff; }
+.avatar--blue { background: #1d4ed8; color: #eff6ff; }
+.avatar--rose { background: #be123c; color: #fff1f2; }
+.avatar--lime { background: #4d7c0f; color: #f7fee7; }
+.avatar--amber { background: #b45309; color: #fffbeb; }
+.avatar--slate { background: #475569; color: #f8fafc; }
