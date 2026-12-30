@@ -11,7 +11,9 @@
     "notificationSubject": 5004,
     "notificationRead": 5005,
     "readMarker": 5006,
-    "inboxOwner": 5007
+    "inboxOwner": 5007,
+    "workspaceMember": 5008,
+    "memberAccount": 5009
   },
   "linkNames": {
     "channelMember": "brawn.channel.member",
@@ -21,11 +23,14 @@
     "notificationSubject": "brawn.notification.subject",
     "notificationRead": "brawn.notification.read",
     "readMarker": "brawn.read.marker",
-    "inboxOwner": "brawn.inbox.owner"
+    "inboxOwner": "brawn.inbox.owner",
+    "workspaceMember": "brawn.workspace.member",
+    "memberAccount": "brawn.member.account"
   },
   "linkFields": {
     "channelMember": { "role": 1, "notify": 2, "joinedAt": 3 },
-    "readMarker": { "lastReadAt": 1, "lastReadThread": 2 }
+    "readMarker": { "lastReadAt": 1, "lastReadThread": 2 },
+    "workspaceMember": { "role": 1 }
   },
   "contentTypes": {
     "org": "brawn.org.1",
@@ -42,7 +47,9 @@
     "channelRoles": ["member", "moderator"],
     "notifyLevels": ["all", "mentions", "muted"],
     "messageStates": ["active", "deleted"],
-    "notificationKinds": ["mention", "reply", "channel"]
+    "notificationKinds": ["mention", "reply", "channel"],
+    "workspaceRoles": ["owner", "admin", "member", "guest"],
+    "channelVisibility": ["public", "private"]
   },
   "limits": {
     "bodyBytes": 65000,

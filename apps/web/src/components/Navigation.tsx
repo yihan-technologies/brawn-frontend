@@ -9,6 +9,7 @@ import {
   Plus,
   RadioTower,
   Search,
+  Settings2,
   Sun,
   X,
 } from 'lucide-react';
@@ -27,7 +28,16 @@ function RailItem({
   badge?: number;
   onClick: () => void;
 }) {
-  const Icon = label === 'Home' ? Home : label === 'Activity' ? Bell : label === 'Threads' ? MessagesSquare : Clock3;
+  const Icon =
+    label === 'Home'
+      ? Home
+      : label === 'Activity'
+        ? Bell
+        : label === 'Threads'
+          ? MessagesSquare
+          : label === 'Settings'
+            ? Settings2
+            : Clock3;
   return (
     <button
       type="button"
@@ -85,6 +95,7 @@ export function WorkspaceRail({
         />
         <RailItem label="Threads" active={route.name === 'threads'} onClick={() => onNavigate({ name: 'threads' })} />
         <RailItem label="Later" active={route.name === 'later'} onClick={() => onNavigate({ name: 'later' })} />
+        <RailItem label="Settings" active={route.name === 'settings'} onClick={() => onNavigate({ name: 'settings', tab: 'permissions' })} />
       </div>
 
       <div className="rail-spacer" />

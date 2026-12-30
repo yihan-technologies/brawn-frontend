@@ -22,6 +22,7 @@ import {
 } from '@brawn/core';
 import { asThreadId } from '@brawn/core';
 import { base64ToBytes } from './keys';
+import type { BodyCipher } from './encryption';
 
 export interface GraphResponseLike {
   Data?: Uint8Array | string;
@@ -150,13 +151,19 @@ function threadIdOf(value: number | string): ThreadId {
   return asThreadId(BigInt(value).toString());
 }
 
+/** Ciphertext from Threads field 4, when this row uses the protected payload. */
+export function protectedBodyBytes(row: RawObjectRow): Uint8Array | undefined {
+  if (row.CachedValues?.['4']?.Value == null) return undefined;
+  return readFieldBytes(row, 4);
+}
+
 /** Decode one Threads object row into a Brawn thread; returns null for other/unsupported types. */
-export function decodeBrawnThreadRow(row: RawObjectRow): ThreadRecord | null {
+export function decodeBrawnThreadRow(row: RawObjectRow, decryptedBody?: Uint8Array): ThreadRecord | null {
   if (!row || row.TypeID !== 3000) return null;
   if (row.Deleted || row.HardDeleted) return null;
   const contentType = asString(readField(row, 2));
   if (!isContentType(contentType)) return null;
-  const rawBody = readFieldBytes(row, 1);
+  const rawBody = decryptedBody ?? readFieldBytes(row, 1);
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(new TextDecoder().decode(rawBody));
@@ -200,6 +207,9 @@ function decodeLinkFieldValues(
     const lastReadThread = asString(readField(row, LINK_FIELD_IDS.readMarker.lastReadThread));
     if (lastReadAt) fields.lastReadAt = lastReadAt;
     if (lastReadThread) fields.lastReadThread = lastReadThread;
+  } else if (relation === 'workspaceMember') {
+    const role = asString(readField(row, LINK_FIELD_IDS.workspaceMember.role));
+    if (role) fields.role = role;
   }
   return Object.keys(fields).length > 0 ? fields : undefined;
 }
@@ -266,18 +276,97 @@ export function childTargetId(row: RawLinkRow): ThreadId | null {
 
 const encoder = new TextEncoder();
 
-export function encodeThreadCreateFields(contentType: ContentType, body: unknown): Uint8Array {
+export function encodeThreadCreateFields(
+  contentType: ContentType,
+  body: unknown,
+  options: { visibility?: 'public' | 'private' } = {},
+): Uint8Array {
   const raw = encodeBody(contentType, body as never);
-  return encodeFields([
+  const fields: Array<{ fieldId: number; updateType: number; encryptionLevel: number; value: Uint8Array }> = [
     { fieldId: 1, updateType: 1, encryptionLevel: 0, value: encoder.encode(raw) },
     { fieldId: 2, updateType: 1, encryptionLevel: 0, value: encoder.encode(contentType) },
-  ]);
+  ];
+  // Visibility is deliberate clear routing metadata used by the server-side
+  // Brawn resource policy. It never contains message content.
+  if (contentType === 'brawn.channel.1') {
+    fields.push({
+      fieldId: 3,
+      updateType: 1,
+      encryptionLevel: 0,
+      value: encoder.encode(options.visibility === 'private' ? 'brawn.visibility=private' : 'brawn.visibility=public'),
+    });
+  }
+  return encodeFields(fields);
 }
 
 export function encodeBodyUpdateFields(contentType: ContentType, body: unknown): Uint8Array {
   const raw = encodeBody(contentType, body as never);
   return encodeFields([
     { fieldId: 1, updateType: 1, encryptionLevel: 0, value: encoder.encode(raw) },
+  ]);
+}
+
+function channelSettingField(visibility: 'public' | 'private' | undefined) {
+  if (!visibility) return null;
+  return {
+    fieldId: 3,
+    updateType: 1,
+    encryptionLevel: 0,
+    value: encoder.encode(visibility === 'private' ? 'brawn.visibility=private' : 'brawn.visibility=public'),
+  };
+}
+
+/**
+ * Encode a new protected Brawn thread: ciphertext goes to Threads field 4 at
+ * native encryption level 1, while type and visibility stay clear so the
+ * server-side resource policy can enforce access. Field 1 is not written.
+ */
+export async function encodeProtectedThreadCreateFields(
+  contentType: ContentType,
+  body: unknown,
+  cipher: BodyCipher,
+  options: { visibility?: 'public' | 'private' } = {},
+): Promise<Uint8Array> {
+  const raw = encoder.encode(encodeBody(contentType, body as never));
+  const ciphertext = await cipher.encrypt(raw);
+  const visibility = channelSettingField(contentType === 'brawn.channel.1' ? options.visibility ?? 'public' : options.visibility);
+  return encodeFields([
+    { fieldId: 4, updateType: 1, encryptionLevel: 1, value: ciphertext },
+    { fieldId: 2, updateType: 1, encryptionLevel: 0, value: encoder.encode(contentType) },
+    ...(visibility ? [visibility] : []),
+  ]);
+}
+
+export async function encodeProtectedBodyUpdateFields(
+  contentType: ContentType,
+  body: unknown,
+  cipher: BodyCipher,
+): Promise<Uint8Array> {
+  const raw = encoder.encode(encodeBody(contentType, body as never));
+  return encodeFields([
+    { fieldId: 4, updateType: 1, encryptionLevel: 1, value: await cipher.encrypt(raw) },
+  ]);
+}
+
+export function encodeChannelVisibilitySetting(visibility: 'public' | 'private'): Uint8Array {
+  return encodeFields([
+    {
+      fieldId: 3,
+      updateType: 1,
+      encryptionLevel: 0,
+      value: encoder.encode(visibility === 'private' ? 'brawn.visibility=private' : 'brawn.visibility=public'),
+    },
+  ]);
+}
+
+export function encodeWorkspaceMemberLinkFields(role: string): Uint8Array {
+  return encodeFields([
+    {
+      fieldId: LINK_FIELD_IDS.workspaceMember.role,
+      updateType: 1,
+      encryptionLevel: 0,
+      value: encoder.encode(role),
+    },
   ]);
 }
 

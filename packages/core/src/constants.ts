@@ -14,6 +14,8 @@ export const LINK_TYPES = {
   notificationRead: 5005,
   readMarker: 5006,
   inboxOwner: 5007,
+  workspaceMember: 5008,
+  memberAccount: 5009,
 } as const;
 
 export type LinkRelation = keyof typeof LINK_TYPES;
@@ -27,12 +29,24 @@ export const LINK_NAMES: Record<LinkRelation, string> = {
   notificationRead: 'brawn.notification.read',
   readMarker: 'brawn.read.marker',
   inboxOwner: 'brawn.inbox.owner',
+  workspaceMember: 'brawn.workspace.member',
+  memberAccount: 'brawn.member.account',
 };
 
 export const LINK_FIELD_IDS = {
   channelMember: { role: 1, notify: 2, joinedAt: 3 },
   readMarker: { lastReadAt: 1, lastReadThread: 2 },
+  workspaceMember: { role: 1 },
 } as const;
+
+export const WORKSPACE_ROLES = ['owner', 'admin', 'member', 'guest'] as const;
+export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
+
+export const CHANNEL_VISIBILITY_SETTING = {
+  public: '',
+  private: 'brawn.visibility=private',
+} as const;
+export type ChannelVisibility = keyof typeof CHANNEL_VISIBILITY_SETTING;
 
 export const CONTENT_TYPES = {
   org: 'brawn.org.1',

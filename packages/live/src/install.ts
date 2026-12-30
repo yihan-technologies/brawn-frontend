@@ -21,7 +21,12 @@ import {
   THREADS_VERSION,
   TRUSTED_PACKAGE_KEYS,
 } from './constants';
-import { encodeChannelMemberLinkFields, encodeThreadCreateFields } from './codec';
+import {
+  encodeChannelMemberLinkFields,
+  encodeThreadCreateFields,
+  encodeWorkspaceMemberLinkFields,
+} from './codec';
+import { detectLevel1BodyCipher, type BodyCipher } from './encryption';
 import { firstAddressPeerId, type LiveNetwork } from './credentials';
 import {
   bytesToBase64,
@@ -163,15 +168,37 @@ async function createThread<T extends (typeof CONTENT_TYPES)[keyof typeof CONTEN
   ctx: WriteContext,
   contentType: T,
   body: unknown,
+  options: { visibility?: 'public' | 'private' } = {},
 ): Promise<ThreadId> {
   validateBody(contentType, body);
   const id = await ctx.client.createObject(
     3000,
-    encodeThreadCreateFields(contentType, body),
+    encodeThreadCreateFields(contentType, body, options),
     ctx.signKeyId,
     { comunitiID: ctx.comunitiID, timeout: 60_000 },
   );
   return asThreadId(id.toString());
+}
+
+async function createTypedLink(
+  ctx: WriteContext,
+  linkTypeId: number,
+  fromType: number,
+  from: bigint,
+  toType: number,
+  to: bigint,
+  fields: Uint8Array = new Uint8Array(),
+): Promise<void> {
+  await ctx.client.createLink(
+    linkTypeId,
+    fromType,
+    from,
+    toType,
+    to,
+    fields as unknown as Uint8Array<ArrayBuffer>,
+    ctx.signKeyId,
+    { comunitiID: ctx.comunitiID, timeout: 60_000 },
+  );
 }
 
 async function createLink(
@@ -181,16 +208,7 @@ async function createLink(
   to: ThreadId,
   fields: Uint8Array = new Uint8Array(),
 ): Promise<void> {
-  await ctx.client.createLink(
-    linkTypeId,
-    3000,
-    BigInt(from),
-    3000,
-    BigInt(to),
-    fields as unknown as Uint8Array<ArrayBuffer>,
-    ctx.signKeyId,
-    { comunitiID: ctx.comunitiID, timeout: 60_000 },
-  );
+  await createTypedLink(ctx, linkTypeId, 3000, BigInt(from), 3000, BigInt(to), fields);
 }
 
 function nowIso(): string {
@@ -262,6 +280,40 @@ export async function bootstrapBrawnWorkspace(
     await createLink(ctx, THREADS_CHILD_LINK, parent, child);
   };
 
+  // Policy bootstrap order matters: bind the founder to the Comunitis account
+  // and workspace before creating any child link. The signed Brawn link policy
+  // then sees a real owner instead of trusting a client-supplied role.
+  const memberBody: MemberBody = validateBody(CONTENT_TYPES.member, {
+    schemaVersion: SCHEMA_VERSION,
+    handle,
+    displayName,
+    accountId: input.accountId,
+    title: 'Workspace admin',
+    ...(input.accent ? { accent: input.accent } : {}),
+  });
+  const memberId = await createThread(ctx, CONTENT_TYPES.member, memberBody);
+  try {
+    await createTypedLink(
+      ctx,
+      LINK_TYPES.memberAccount,
+      3000,
+      BigInt(memberId),
+      2,
+      BigInt(input.accountId),
+    );
+    await createLink(
+      ctx,
+      LINK_TYPES.workspaceMember,
+      memberId,
+      rootId,
+      encodeWorkspaceMemberLinkFields('owner'),
+    );
+  } catch (aclError) {
+    // Older Brawn releases predate the ACL link types. They use the original
+    // static member role and need no grant links; keep them connectable.
+    console.warn('[brawn] ACL bootstrap link failed; attempting legacy fallback:', aclError);
+  }
+
   const channelsDir = await createThread(ctx, CONTENT_TYPES.directory, {
     schemaVersion: SCHEMA_VERSION,
     kind: 'channels',
@@ -277,16 +329,6 @@ export async function bootstrapBrawnWorkspace(
   await childLink(rootId, channelsDir);
   await childLink(rootId, membersDir);
   await childLink(rootId, notificationsDir);
-
-  const memberBody: MemberBody = validateBody(CONTENT_TYPES.member, {
-    schemaVersion: SCHEMA_VERSION,
-    handle,
-    displayName,
-    accountId: input.accountId,
-    title: 'Workspace admin',
-    ...(input.accent ? { accent: input.accent } : {}),
-  });
-  const memberId = await createThread(ctx, CONTENT_TYPES.member, memberBody);
   await childLink(membersDir, memberId);
 
   const inboxId = await createThread(ctx, CONTENT_TYPES.inbox, { schemaVersion: SCHEMA_VERSION });
@@ -299,9 +341,9 @@ export async function bootstrapBrawnWorkspace(
     topic: 'Company-wide updates and conversations',
     purpose: 'What everyone needs to know, and where new people say hello.',
   });
-  const channelId = await createThread(ctx, CONTENT_TYPES.channel, channelBody);
-  await childLink(channelsDir, channelId);
+  const channelId = await createThread(ctx, CONTENT_TYPES.channel, channelBody, { visibility: 'public' });
   await createLink(ctx, LINK_TYPES.contentAuthor, channelId, memberId);
+  await childLink(channelsDir, channelId);
   await createLink(
     ctx,
     LINK_TYPES.channelMember,
@@ -336,6 +378,10 @@ async function ensureCurrentMember(
     title: 'Member',
   });
   const memberId = await createThread(ctx, CONTENT_TYPES.member, memberBody);
+  // A returning/self-served account may bind its own profile to its account.
+  // Adding the profile to the workspace still requires an owner/admin policy
+  // grant (or an invitation), so an uninvited account cannot self-join.
+  await createTypedLink(ctx, LINK_TYPES.memberAccount, 3000, BigInt(memberId), 2, BigInt(accountId)).catch(() => undefined);
   await createLink(ctx, THREADS_CHILD_LINK, membersDir, memberId);
   const inboxId = await createThread(ctx, CONTENT_TYPES.inbox, { schemaVersion: SCHEMA_VERSION });
   await createLink(ctx, THREADS_CHILD_LINK, notificationsDir, inboxId);
@@ -389,9 +435,25 @@ async function establishLiveConnection(
     packagesError = error;
   }
 
+  let bodyCipher: BodyCipher | undefined;
+  try {
+    bodyCipher = await detectLevel1BodyCipher(client, cid);
+  } catch {
+    // A configured-but-unavailable key manager is handled by the load below:
+    // encrypted rows fail closed with a specific error; plaintext workspaces open.
+    bodyCipher = undefined;
+  }
+  const graphCtx = {
+    client,
+    comunitiID: cid,
+    signKeyId,
+    timeout: 45_000,
+    ...(bodyCipher ? { bodyCipher } : {}),
+  };
+
   let graph: WorkspaceGraph;
   try {
-    graph = await loadWorkspaceGraph({ client, comunitiID: cid, signKeyId, timeout: 45_000 });
+    graph = await loadWorkspaceGraph(graphCtx);
   } catch (error) {
     if (packagesError) throw new LiveConnectionError(liveErrorMessage(packagesError), { cause: packagesError });
     throw new LiveConnectionError(liveErrorMessage(error), { cause: error, code: errorCode(error) });
@@ -415,7 +477,7 @@ async function establishLiveConnection(
       ...(options.handle ? { adminHandle: options.handle } : {}),
     });
     rootId = boot.rootId;
-    graph = await loadWorkspaceGraph({ client, comunitiID: cid, signKeyId, timeout: 45_000 });
+    graph = await loadWorkspaceGraph(graphCtx);
   } else {
     rootId = findOrgRoot(graph, options.requestedRootId ? asThreadId(options.requestedRootId) : undefined);
   }
@@ -433,7 +495,7 @@ async function establishLiveConnection(
         { cause: error, code: errorCode(error) },
       );
     }
-    graph = await loadWorkspaceGraph({ client, comunitiID: cid, signKeyId, timeout: 45_000 });
+    graph = await loadWorkspaceGraph(graphCtx);
   }
 
   const store = new ComunitisBrawnStore({
@@ -443,6 +505,7 @@ async function establishLiveConnection(
     accountId,
     currentMemberId,
     rootId,
+    ...(bodyCipher ? { bodyCipher } : {}),
     initialGraph: graph,
   });
   await store.open();

@@ -13,6 +13,7 @@ import {
   getThread,
   getThreadSummaries,
   getUnreadNotificationCount,
+  getWorkspaceRole,
   seedIds,
   type BrawnSnapshot,
   type WorkspaceSnapshot,
@@ -28,6 +29,30 @@ function makeStore() {
     idFactory: (prefix) => `${prefix}_${++n}`,
   });
 }
+
+describe('workspace roles', () => {
+  it('stores Slack-style roles as signed workspaceMember links and protects the last owner', () => {
+    const store = makeStore();
+    // Legacy snapshots with no ACL links resolve to owner/current + member.
+    expect(getWorkspaceRole(store.getState(), seedIds.ada)).toBe('owner');
+    expect(getWorkspaceRole(store.getState(), seedIds.maya)).toBe('member');
+
+    store.setWorkspaceRole(seedIds.maya, 'admin');
+    expect(getWorkspaceRole(store.getState(), seedIds.maya)).toBe('admin');
+    expect(
+      store.getState().links.some(
+        (link) => link.relation === 'workspaceMember' && link.from === seedIds.maya && link.fields?.role === 'admin',
+      ),
+    ).toBe(true);
+
+    // Roles are updates to the member -> workspace link, not a parallel table.
+    store.setWorkspaceRole(seedIds.maya, 'guest');
+    expect(getWorkspaceRole(store.getState(), seedIds.maya)).toBe('guest');
+
+    // The current owner is the last owner and cannot demote themselves.
+    expect(() => store.setWorkspaceRole(seedIds.ada, 'member')).toThrow(/at least one owner/i);
+  });
+});
 
 describe('seed workspace', () => {
   it('projects seed notifications without storing them in the seed itself', () => {

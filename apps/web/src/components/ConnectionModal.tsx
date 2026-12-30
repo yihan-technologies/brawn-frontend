@@ -142,7 +142,7 @@ export function ConnectionModal({
   async function handleDisconnect(): Promise<void> {
     try {
       await disconnect();
-      notify('Disconnected. Back on the local preview workspace.', 'info');
+      notify('Disconnected. Back to the start screen.', 'info');
       onDisconnected?.();
       onClose();
     } catch (disconnectError) {

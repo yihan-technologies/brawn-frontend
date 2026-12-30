@@ -3,7 +3,9 @@ import {
   type ChannelRole,
   type NotificationKind,
   type NotifyLevel,
+  type WorkspaceRole,
 } from './constants';
+import { isWorkspaceRole } from './permissions';
 import {
   asThreadId,
   type BrawnSnapshot,
@@ -144,6 +146,26 @@ export function getMembers(data: BrawnSnapshot): MemberView[] {
     out.push(toMemberView(thread, thread.body, data.currentMemberId));
   }
   return out.sort((a, b) => a.displayName.localeCompare(b.displayName));
+}
+
+/**
+ * Resolve a member's workspace role. Explicit `workspaceMember` links win.
+ * A snapshot created before those links existed keeps its historical
+ * behaviour: the current member is the owner and everyone else is a member.
+ */
+export function getWorkspaceRole(data: BrawnSnapshot, memberId: ThreadId): WorkspaceRole {
+  const explicit = data.links.find(
+    (link) => link.relation === 'workspaceMember' && link.from === memberId,
+  );
+  if (explicit?.fields?.role && isWorkspaceRole(explicit.fields.role)) {
+    return explicit.fields.role;
+  }
+  const anyExplicit = data.links.some((link) => link.relation === 'workspaceMember');
+  if (!anyExplicit) return memberId === data.currentMemberId ? 'owner' : 'member';
+  // Migration compatibility: a snapshot may gain links for newly changed
+  // members before the current owner's own link has been backfilled.
+  if (memberId === data.currentMemberId) return 'owner';
+  return 'guest';
 }
 
 export function getCurrentMember(data: BrawnSnapshot): MemberView | undefined {

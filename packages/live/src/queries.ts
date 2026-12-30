@@ -18,12 +18,16 @@ import {
   decodeIncomingLinkRow,
   decodeLinkRow,
   parseGraphResponse,
+  protectedBodyBytes,
   type GraphResponseLike,
   type RawLinkRow,
   type RawObjectRow,
 } from './codec';
+import type { BodyCipher } from './encryption';
 
 export interface WorkspaceQueryContext {
+  /** Required when the workspace has configured a protected payload. */
+  bodyCipher?: BodyCipher;
   client: ComunitisClient;
   comunitiID: string;
   signKeyId: bigint;
@@ -99,6 +103,21 @@ interface LinkTask {
  * also avoids the current FROM-side stale cache after link deletion. Queries
  * are bounded and run with concurrency 8.
  */
+async function decodeThreadRow(row: RawObjectRow, ctx: WorkspaceQueryContext): Promise<ThreadRecord | null> {
+  const ciphertext = protectedBodyBytes(row);
+  if (!ciphertext) return decodeBrawnThreadRow(row);
+  if (!ctx.bodyCipher) {
+    throw new Error('This workspace stores encrypted Brawn payloads. Connect with a key-manager grant for level 1.');
+  }
+  let plain: Uint8Array;
+  try {
+    plain = await ctx.bodyCipher.decrypt(ciphertext);
+  } catch (error) {
+    throw new Error(`Could not decrypt a Brawn thread: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return decodeBrawnThreadRow(row, plain);
+}
+
 export async function loadWorkspaceGraph(ctx: WorkspaceQueryContext): Promise<WorkspaceGraph> {
   const threadData = await runGraphQuery(
     ctx,
@@ -107,7 +126,7 @@ export async function loadWorkspaceGraph(ctx: WorkspaceQueryContext): Promise<Wo
   const threads: Record<string, ThreadRecord> = {};
   for (const raw of queryRows(threadData, 'threads')) {
     const row = raw as RawObjectRow;
-    const thread = decodeBrawnThreadRow(row);
+    const thread = await decodeThreadRow(row, ctx);
     if (thread) threads[thread.id] = thread;
   }
 
@@ -155,7 +174,7 @@ export async function loadWorkspaceGraph(ctx: WorkspaceQueryContext): Promise<Wo
     }
     const otherCreatedAt = new Map<string, string>();
     for (const raw of targets) {
-      const other = decodeBrawnThreadRow(raw);
+      const other = await decodeThreadRow(raw, ctx);
       if (other) otherCreatedAt.set(other.id, other.createdAt);
     }
     for (const row of rows) {
@@ -282,7 +301,7 @@ export async function loadThreadRows(ctx: WorkspaceQueryContext): Promise<Simple
   );
   const out: SimpleThreadRow[] = [];
   for (const raw of queryRows(data, 'threads')) {
-    const thread = decodeBrawnThreadRow(raw as RawObjectRow);
+    const thread = await decodeThreadRow(raw as RawObjectRow, ctx);
     if (thread) out.push({ id: thread.id, contentType: thread.contentType, body: thread.body, createdAt: thread.createdAt });
   }
   return out;

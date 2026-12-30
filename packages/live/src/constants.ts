@@ -1,8 +1,10 @@
 /** Live Comunitis transport constants for Brawn. */
 import { LINK_TYPES, THREAD_OBJECT_TYPE } from '@brawn/core';
 
-export const BRAWN_VERSION = '0.1.3';
-export const THREADS_VERSION = '1.0.0';
+// Policy expressions / ACL links (Brawn 0.2.5) and protectedBody field 4
+// (Threads 1.1.0) are released package tags fetched by live integration.
+export const BRAWN_VERSION = '0.2.5';
+export const THREADS_VERSION = '1.1.0';
 export const BRAWN_REPO = 'https://github.com/yihan-technologies/comunitis-package-brawn';
 export const THREADS_REPO = 'https://github.com/yihan-technologies/comunitis-package-threads';
 
@@ -23,9 +25,26 @@ export const LINK_TYPE_TO_RELATION: Record<number, keyof typeof LINK_TYPES> = {
   [LINK_TYPES.notificationRead]: 'notificationRead',
   [LINK_TYPES.readMarker]: 'readMarker',
   [LINK_TYPES.inboxOwner]: 'inboxOwner',
+  [LINK_TYPES.workspaceMember]: 'workspaceMember',
+  [LINK_TYPES.memberAccount]: 'memberAccount',
 };
 
-export const BRAWN_LINK_TYPE_IDS = Object.values(LINK_TYPES);
+/**
+ * Link types loaded eagerly from every workspace. ACL links 5008/5009 are
+ * intentionally absent: older published Brawn releases do not declare them,
+ * and graph queries against an undeclared link type fail. They are read only
+ * when a client feature explicitly needs ACL data.
+ */
+export const BRAWN_LINK_TYPE_IDS = [
+  LINK_TYPES.channelMember,
+  LINK_TYPES.contentAuthor,
+  LINK_TYPES.like,
+  LINK_TYPES.mention,
+  LINK_TYPES.notificationSubject,
+  LINK_TYPES.notificationRead,
+  LINK_TYPES.readMarker,
+  LINK_TYPES.inboxOwner,
+];
 
 export interface LinkLoadSpec {
   linkTypeId: number;

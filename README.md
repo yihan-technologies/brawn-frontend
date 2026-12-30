@@ -25,8 +25,9 @@ npm run dev
 ```
 
 Open the URL Vite prints (default <http://localhost:5173>). No server, account
-or key is required: the app starts on a seeded, local-first reference workspace
-that persists to `localStorage` and syncs between tabs with `BroadcastChannel`.
+or key is required: the landing screen offers **Enter the demo** (a seeded,
+local-first reference workspace that persists to `localStorage` and syncs
+between tabs with `BroadcastChannel`) or **Login to a live Comuniti**.
 
 ```bash
 npm test            # core + live + web (live integration starts a local testserver when the sibling repo exists)
@@ -37,9 +38,11 @@ npm run sync-contract  # refresh core fixtures from ../comunitis-package-brawn/t
 
 ## Connecting a live Comuniti
 
-The app always boots into the local-first preview workspace. Open **Connect live
-Comunitis** from the Home backend card (or the broadcast icon in the workspace
-rail) and choose one of two modes:
+The app boots to an unauthenticated landing screen with two choices: **Enter
+the demo** or **Login to a live Comuniti**. The live choice opens the connection
+dialog; you can also open it later from **Connect live Comunitis** on the Home
+backend card (or the broadcast icon in the workspace rail). Choose one of two
+modes:
 
 - **Create workspace** — paste the client block of a Comunitis network
   credential JSON, choose a workspace name and admin username, and Brawn
@@ -55,11 +58,43 @@ rail) and choose one of two modes:
 
 Live keys stay in memory for the tab session. The connection dialog can copy or
 download a recovery bundle containing the private key; treat it like a
-password. Reloading the page returns to the local preview until you reconnect.
-Self-serve account creation, invite redemption and key recovery are not built.
+password. Reloading the page returns to the landing screen until you reconnect.
+
+A `level-1` body cipher is created automatically only when the Comuniti has a
+level-1 key manager and native field encryption on Threads field 4. The client
+supports both manager modes through the Comunitis key-manager SDK. If encrypted
+rows exist without a usable cipher/grant, opening the workspace fails closed
+instead of pretending the content is readable.
+
+### Settings and onboarding
+
+- `#/settings/permissions` — Slack-style workspace roles stored as signed
+  `workspaceMember` links, the fixed capability matrix, and per-channel access.
+  Owners can promote/demote; admins have a narrower member/guest transition.
+  Comunitis resource-policy expressions are the server-side authority.
+- `#/settings/encryption` — lists live key-manager bindings and encrypted
+  fields, binds a manager/mode/approval threshold, and activates the level-1
+  protected payload (`object.field.encryption: 3000 | 4 | 1`). The operator
+  still deploys and backs up the manager; Brawn never stores its private key.
+- `#/settings/access` — toggles open email signup, email invitations and
+  public-key magic links, sends email invitations, and mints/revokes one-time
+  magic links through the key manager.
+- `/signup#magic=…&c=…&k=…&n=…` — public-key magic signup. The bearer token and
+  network locator live only in the URL fragment. The browser generates signing
+  and account keys locally, the key manager claims the link for that signing key
+  and consumes it once. The result page lets the user copy/download a recovery
+  bundle.
+- `/signup?invite=…#c=…&k=…&n=…` — email-bound key-manager invitation signup:
+  verify the email, then create the same local keys and recovery bundle.
+
+Comunitis account creation is separate from workspace membership. After either
+self-serve signup, an owner/admin must grant the member role (shown in the
+invitation scope). The signup page says so explicitly and does not sign the user
+into a workspace automatically.
 
 Useful routes (hash-based so every view and thread is linkable):
 
+- `#/welcome` — unauthenticated landing with demo and live cards (default)
 - `#/home` — workspace overview and catch-up
 - `#/channel/t_c_design` — channel timeline
 - `#/channel/t_c_design?thread=t_m_d1` — open a thread pane
@@ -67,6 +102,8 @@ Useful routes (hash-based so every view and thread is linkable):
 - `#/threads` — threads you take part in
 - `#/later` — honest placeholder for saved items
 - `#/invite` — preview invite dialog
+- `#/settings/permissions`, `#/settings/encryption`, `#/settings/access` — workspace administration
+- `/signup#magic=…` or `/signup?invite=…#c=…&k=…&n=…` — self-serve account creation
 
 ## What works in this build
 
@@ -89,17 +126,26 @@ Useful routes (hash-based so every view and thread is linkable):
   through the SDK, materialize notifications, and follow committed changes with
   subscriptions plus a polling fallback.
 - Live connection panel with Comuniti/root/account details, copy/download
-  recovery bundle, and disconnect back to the local preview.
+  recovery bundle, and disconnect back to the landing screen.
 
 ## What is intentionally not claimed yet
 
-- **Self-serve identity onboarding, invites and recovery UX.** Connecting needs
-  a registered signing key or a server that allows workspace creation. The
-  recovery bundle is manual; key-manager/device-pairing flows are not wired.
-- **Private channels and DMs.** Every channel is public to workspace members.
-  This is surfaced in the UI and enforced by not offering private controls.
-- Files, workspace-wide search, huddles and other Slack parity items. See
-  `../comunitis-package-brawn/FEATURES.md` for the complete checklist.
+- **Automatic workspace membership after signup.** Public-key and email signup
+  create the Comunitis account and return a recovery bundle, but an owner/admin
+  must still grant the Brawn member role/channels. Magic links do not self-grant
+  workspace access.
+- **Published backend for policy and protected payloads.** The UI and client
+  code are present, but live enforcement requires publishing the updated Brawn
+  and Threads packages and running the updated Comunitis server. The pinned
+  `0.1.3` package used by the integration suite predates the policy expressions
+  and field 4, so the client falls back to public-only behaviour there.
+- **Private-channel encryption keys.** Policy expressions restrict reads and
+  writes, and level-1 protects payloads at rest, but level-1 keys are shared by
+  workspace members. Per-channel keys and rotation are not implemented.
+- **Plaintext-to-protected migration.** Existing field-1 threads stay readable;
+  there is no automatic re-encryption job yet.
+- **DMs, files, workspace-wide search, huddles and other Slack parity items.**
+  See `../comunitis-package-brawn/FEATURES.md` for the complete checklist.
 
 ## Architecture
 

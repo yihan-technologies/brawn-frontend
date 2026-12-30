@@ -3,7 +3,9 @@ import {
   SCHEMA_VERSION,
   type LinkRelation,
   type NotifyLevel,
+  type WorkspaceRole,
 } from './constants';
+import { isWorkspaceRole, roleCan } from './permissions';
 import {
   activeMessage,
   deletedMessage,
@@ -92,6 +94,9 @@ export interface BrawnStore {
   markNotificationRead(notificationId: ThreadId, read?: boolean): MaybePromise<void>;
 
   updateCurrentMember(patch: UpdateCurrentMemberInput): MaybePromise<void>;
+
+  /** Grant or change a member's Slack-style workspace role. */
+  setWorkspaceRole(memberId: ThreadId, role: WorkspaceRole): MaybePromise<void>;
 
   /** Optional teardown (live subscriptions). */
   stop?(): Promise<void>;
@@ -237,6 +242,47 @@ export class DemoBrawnStore implements BrawnStore {
         ),
     );
     this.reconcileNotifications(draft);
+    this.commitDraft(draft);
+  }
+
+  setWorkspaceRole(memberId: ThreadId, role: WorkspaceRole): void {
+    if (!isWorkspaceRole(role)) throw new Error('Unknown workspace role.');
+    if (!this.state.threads[memberId] || this.state.threads[memberId]!.contentType !== CONTENT_TYPES.member) {
+      throw new Error('That member no longer exists.');
+    }
+    const explicit = this.state.links.filter((link) => link.relation === 'workspaceMember');
+    const roleOf = (id: ThreadId): WorkspaceRole => {
+      const found = explicit.find((link) => link.from === id)?.fields?.role;
+      if (found && isWorkspaceRole(found)) return found;
+      if (id === this.state.currentMemberId) return 'owner';
+      if (explicit.length === 0) return 'member';
+      return 'guest';
+    };
+    const actorRole = roleOf(this.state.currentMemberId);
+    const targetRole = roleOf(memberId);
+    if (!roleCan(actorRole, 'manage_roles') && !(actorRole === 'admin' && (role === 'member' || role === 'guest'))) {
+      throw new Error('Only a workspace owner can change roles.');
+    }
+    if (actorRole === 'admin' && (targetRole === 'owner' || targetRole === 'admin' || role === 'owner' || role === 'admin')) {
+      throw new Error('Only a workspace owner can promote or change an admin or owner.');
+    }
+    if (targetRole === 'owner' && role !== 'owner') {
+      const owners = Object.values(this.state.threads)
+        .filter((thread) => thread.contentType === CONTENT_TYPES.member)
+        .filter((thread) => roleOf(thread.id) === 'owner');
+      if (owners.length <= 1) throw new Error('A workspace must keep at least one owner.');
+    }
+    if (actorRole === 'admin' && targetRole === 'owner') {
+      throw new Error('Only a workspace owner can change another owner.');
+    }
+    const draft = cloneDraft(this.state);
+    const existing = draft.links.find((link) => link.relation === 'workspaceMember' && link.from === memberId);
+    const createdAt = this.stamp(draft);
+    if (existing) {
+      existing.fields = { ...existing.fields, role };
+    } else {
+      this.addLink(draft, 'workspaceMember', memberId, this.state.orgId, createdAt, { role });
+    }
     this.commitDraft(draft);
   }
 

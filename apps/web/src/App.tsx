@@ -22,9 +22,12 @@ import { ConnectionModal } from './components/ConnectionModal';
 import { CreateChannelModal } from './components/CreateChannelModal';
 import { HomePanel, LaterPanel } from './components/HomePanel';
 import { InviteModal } from './components/InviteModal';
+import { LandingPage } from './components/LandingPage';
 import { MobileBottomNav, MobileTopbar, ChannelSidebar, WorkspaceRail } from './components/Navigation';
 import { ProfileModal } from './components/ProfileModal';
 import { SearchPalette } from './components/SearchPalette';
+import { SettingsPage, type SettingsTab } from './components/SettingsPage';
+import { SignupPage } from './components/SignupPage';
 import { ThreadPane } from './components/ThreadPane';
 import { ThreadsPanel, threadLocation } from './components/ThreadsPanel';
 import { Toasts } from './components/Toasts';
@@ -45,11 +48,11 @@ export function App() {
   const org = getOrg(data);
   const defaultChannelId =
     channels.find((channel) => channel.joined)?.id ?? channels[0]?.id ?? seedIds.design;
-  const defaultRoute = useMemo<Route>(
+  const defaultWorkspaceRoute = useMemo<Route>(
     () => ({ name: 'channel', channelId: defaultChannelId }),
     [defaultChannelId],
   );
-  const [route, navigate] = useHashRoute(defaultRoute);
+  const [route, navigate] = useHashRoute({ name: 'welcome' });
 
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -152,6 +155,34 @@ export function App() {
     setTheme((current) => (current === 'dark' ? 'light' : 'dark'));
   }
 
+  if (route.name === 'signup') {
+    return (
+      <>
+        <SignupPage onDone={() => navigate({ name: 'welcome' })} />
+        <Toasts />
+      </>
+    );
+  }
+
+  if (route.name === 'welcome') {
+    return (
+      <>
+        <LandingPage
+          onEnterDemo={() => navigate(defaultWorkspaceRoute)}
+          onLoginLive={() => setConnectionOpen(true)}
+        />
+        {connectionOpen ? (
+          <ConnectionModal
+            onClose={() => setConnectionOpen(false)}
+            onConnected={() => go({ name: 'home' })}
+            onDisconnected={() => navigate({ name: 'welcome' })}
+          />
+        ) : null}
+        <Toasts />
+      </>
+    );
+  }
+
   if (!currentMember) {
     return (
       <div className="fatal-empty">
@@ -180,7 +211,9 @@ export function App() {
           ? 'Activity'
           : route.name === 'threads'
             ? 'Threads'
-            : 'Later';
+            : route.name === 'settings'
+              ? 'Settings'
+              : 'Later';
 
   const activeChannelId = route.name === 'channel' ? route.channelId : undefined;
 
@@ -272,6 +305,13 @@ export function App() {
 
           {route.name === 'later' ? <LaterPanel /> : null}
 
+          {route.name === 'settings' ? (
+            <SettingsPage
+              tab={route.tab ?? 'permissions'}
+              onTabChange={(tab: SettingsTab) => go({ name: 'settings', tab })}
+            />
+          ) : null}
+
           {route.name === 'channel' && routeChannel ? (
             <div className={`conversation-layout ${activeThreadId ? 'has-thread' : ''}`}>
               <ChannelPanel
@@ -343,7 +383,7 @@ export function App() {
         <ConnectionModal
           onClose={() => setConnectionOpen(false)}
           onConnected={() => go({ name: 'home' })}
-          onDisconnected={() => go({ name: 'home' })}
+          onDisconnected={() => go({ name: 'welcome' })}
         />
       ) : null}
 

@@ -8,7 +8,10 @@ import {
   deletedMessage,
   deriveDesiredNotifications,
   extractMentions,
+  getWorkspaceRole,
+  isWorkspaceRole,
   notificationKey,
+  roleCan,
   validateBody,
   validateChannelMemberFields,
   validateReadMarker,
@@ -27,6 +30,7 @@ import {
   type ThreadId,
   type ThreadRecord,
   type UpdateCurrentMemberInput,
+  type WorkspaceRole,
 } from '@brawn/core';
 import {
   BRAWN_LINK_TYPE_IDS,
@@ -36,9 +40,13 @@ import {
 import {
   encodeBodyUpdateFields,
   encodeChannelMemberLinkFields,
+  encodeProtectedBodyUpdateFields,
+  encodeProtectedThreadCreateFields,
   encodeReadMarkerLinkFields,
   encodeThreadCreateFields,
+  encodeWorkspaceMemberLinkFields,
 } from './codec';
+import type { BodyCipher } from './encryption';
 import { liveErrorMessage } from './errors';
 import {
   directoryId,
@@ -54,6 +62,8 @@ export interface LiveStoreOptions {
   accountId: string;
   currentMemberId: ThreadId;
   rootId: ThreadId;
+  /** Required for workspaces using Threads field 4 protected payloads. */
+  bodyCipher?: BodyCipher;
   initialGraph?: WorkspaceGraph;
   onError?: (message: string) => void;
 }
@@ -76,6 +86,7 @@ export class ComunitisBrawnStore implements BrawnStore {
 
   private state: BrawnSnapshot;
   private readonly listeners = new Set<() => void>();
+  private readonly bodyCipher?: BodyCipher;
   private readonly onError?: (message: string) => void;
   private refreshChain: Promise<void> = Promise.resolve();
   private subscription: { close: () => Promise<void> } | null = null;
@@ -90,6 +101,7 @@ export class ComunitisBrawnStore implements BrawnStore {
     this.accountId = options.accountId;
     this.currentMemberId = options.currentMemberId;
     this.rootId = options.rootId;
+    this.bodyCipher = options.bodyCipher;
     this.onError = options.onError;
     this.state = options.initialGraph
       ? this.stateFromGraph(options.initialGraph, 1)
@@ -165,9 +177,11 @@ export class ComunitisBrawnStore implements BrawnStore {
       const channelsDir = directoryId(this.state.threads, 'channels');
       if (!channelsDir) throw new Error('This workspace has no channels directory.');
       const createdAt = new Date().toISOString();
-      const channelId = await this.createThread(CONTENT_TYPES.channel, body);
-      await this.createChild(channelsDir, channelId);
+      const channelId = await this.createThread(CONTENT_TYPES.channel, body, { visibility: 'public' });
+      // Author first: the Brawn link policy only allows a newly created channel
+      // to be attached to the workspace once its creator is recorded.
       await this.createRelation('contentAuthor', channelId, this.currentMemberId);
+      await this.createChild(channelsDir, channelId);
       await this.createRelation(
         'channelMember',
         this.currentMemberId,
@@ -295,8 +309,10 @@ export class ComunitisBrawnStore implements BrawnStore {
         parentId = parent.id;
       }
       const messageId = await this.createThread(CONTENT_TYPES.message, body);
-      await this.createChild(parentId, messageId);
+      // Author before parent: the link policy checks authorship when attaching
+      // a message to a channel or another message.
       await this.createRelation('contentAuthor', messageId, this.currentMemberId);
+      await this.createChild(parentId, messageId);
       await this.createMentionLinks(messageId, body.text);
       await this.enqueueRefresh();
       return messageId;
@@ -441,6 +457,42 @@ export class ComunitisBrawnStore implements BrawnStore {
         if (taken) throw new Error(`@${body.handle} is already taken.`);
       }
       await this.updateBody(CONTENT_TYPES.member, thread.id, body);
+      await this.enqueueRefresh();
+    });
+  }
+
+  setWorkspaceRole(memberId: ThreadId, role: WorkspaceRole): Promise<void> {
+    return this.run(async () => {
+      if (!isWorkspaceRole(role)) throw new Error('Unknown workspace role.');
+      const target = this.state.threads[memberId];
+      if (!target || target.contentType !== CONTENT_TYPES.member) {
+        throw new Error('That member no longer exists.');
+      }
+      const actorRole = getWorkspaceRole(this.state, this.currentMemberId);
+      const targetRole = getWorkspaceRole(this.state, memberId);
+      const adminMayChange = actorRole === 'admin' && (role === 'member' || role === 'guest') && targetRole !== 'owner' && targetRole !== 'admin';
+      if (!roleCan(actorRole, 'manage_roles') && !adminMayChange) {
+        throw new Error('Only a workspace owner can change admin or owner roles.');
+      }
+      if (actorRole === 'admin' && (targetRole === 'owner' || targetRole === 'admin' || role === 'owner' || role === 'admin')) {
+        throw new Error('Only a workspace owner can promote or change an admin or owner.');
+      }
+      if (targetRole === 'owner' && role !== 'owner') {
+        const owners = Object.values(this.state.threads).filter(
+          (thread) => thread.contentType === CONTENT_TYPES.member && getWorkspaceRole(this.state, thread.id) === 'owner',
+        );
+        if (owners.length <= 1) throw new Error('A workspace must keep at least one owner.');
+      }
+      // The server's Brawn link policy is authoritative. A role update is a
+      // field update on the existing member -> org link; creating it is the
+      // initial grant. The owner/admin actor never sends a role for themselves
+      // unless the policy allows that exact transition.
+      await this.createRelation(
+        'workspaceMember',
+        memberId,
+        this.rootId,
+        encodeWorkspaceMemberLinkFields(role),
+      );
       await this.enqueueRefresh();
     });
   }
@@ -593,6 +645,7 @@ export class ComunitisBrawnStore implements BrawnStore {
       comunitiID: this.comunitiID,
       signKeyId: this.signKeyId,
       timeout: 45_000,
+      ...(this.bodyCipher ? { bodyCipher: this.bodyCipher } : {}),
     };
   }
 
@@ -600,23 +653,42 @@ export class ComunitisBrawnStore implements BrawnStore {
     return { comunitiID: this.comunitiID, timeout: 45_000 };
   }
 
-  private async createThread(contentType: ContentType, body: unknown): Promise<ThreadId> {
+  private async encryptedWriteReq(): Promise<{
+    comunitiID: string;
+    timeout: number;
+    encryptionAssertion?: string;
+  }> {
+    if (!this.bodyCipher) return this.req;
+    return { ...this.req, ...(await this.bodyCipher.writeOptions()) };
+  }
+
+  private async createThread(
+    contentType: ContentType,
+    body: unknown,
+    options: { visibility?: 'public' | 'private' } = {},
+  ): Promise<ThreadId> {
+    const fields = this.bodyCipher
+      ? await encodeProtectedThreadCreateFields(contentType, body, this.bodyCipher, options)
+      : encodeThreadCreateFields(contentType, body, options);
     const id = await this.client.createObject(
       3000,
-      encodeThreadCreateFields(contentType, body),
+      fields,
       this.signKeyId,
-      this.req,
+      await this.encryptedWriteReq(),
     );
     return asThreadId(id.toString());
   }
 
   private async updateBody(contentType: ContentType, objectId: ThreadId, body: unknown): Promise<void> {
+    const fields = this.bodyCipher
+      ? await encodeProtectedBodyUpdateFields(contentType, body, this.bodyCipher)
+      : encodeBodyUpdateFields(contentType, body);
     await this.client.updateObject(
       3000,
       BigInt(objectId),
-      encodeBodyUpdateFields(contentType, body),
+      fields,
       this.signKeyId,
-      this.req,
+      await this.encryptedWriteReq(),
     );
   }
 

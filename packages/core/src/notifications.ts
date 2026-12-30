@@ -108,6 +108,8 @@ function indexLinks(links: LinkRecord[]): Record<LinkRelation, LinkRecord[]> {
     notificationRead: [],
     readMarker: [],
     inboxOwner: [],
+    workspaceMember: [],
+    memberAccount: [],
   };
   for (const link of links) {
     out[link.relation]?.push(link);

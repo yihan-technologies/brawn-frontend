@@ -43,6 +43,27 @@ afterEach(() => {
 });
 
 describe('Brawn web app', () => {
+  it('shows the unauthenticated landing with demo and live cards', async () => {
+    const user = userEvent.setup();
+    renderApp('');
+    expect(await screen.findByRole('heading', { name: 'Think in threads.' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Enter the demo/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Login to a live Comuniti/ })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Workspace navigation' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Enter the demo/ }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'design-critique' })).toBeInTheDocument();
+  });
+
+  it('opens the live login dialog from the landing card', async () => {
+    const user = userEvent.setup();
+    renderApp('');
+    await screen.findByRole('heading', { name: 'Think in threads.' });
+    await user.click(screen.getByRole('button', { name: /Login to a live Comuniti/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Connect a Comunitis node' });
+    expect(within(dialog).getByLabelText('Network credentials JSON')).toBeInTheDocument();
+  });
+
   it('opens the seeded channel timeline with threads, likes and read state', async () => {
     renderApp('#/channel/t_c_design');
     expect(await screen.findByRole('heading', { level: 1, name: 'design-critique' })).toBeInTheDocument();
@@ -174,6 +195,39 @@ describe('Brawn web app', () => {
     expect(within(dialog).queryByLabelText('Private signing key')).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog', { name: 'Connect a Comunitis node' })).not.toBeInTheDocument();
+  });
+
+  it('opens the dedicated permissions settings and changes a member role', async () => {
+    const user = userEvent.setup();
+    const { store } = renderApp('#/settings/permissions');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Permissions/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('heading', { name: 'Role capabilities' })).toBeInTheDocument();
+    const select = screen.getByLabelText('Role for Maya Chen');
+    await user.selectOptions(select, 'admin');
+    await waitFor(() => {
+      expect(
+        store.getState().links.some(
+          (link) => link.relation === 'workspaceMember' && link.from === seedIds.maya && link.fields?.role === 'admin',
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it('shows encryption and self-serve access settings as separate tabs', async () => {
+    const user = userEvent.setup();
+    renderApp('#/settings/encryption');
+    expect(await screen.findByRole('heading', { name: 'Level 1 is the default target' })).toBeInTheDocument();
+    expect(screen.getByText('Local preview cannot provision encryption')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Access/ }));
+    expect(await screen.findByRole('heading', { name: 'Signup and invitation policy' })).toBeInTheDocument();
+    expect(screen.getByText('Public-key magic links')).toBeInTheDocument();
+  });
+
+  it('rejects an incomplete public-key magic link without exposing a signup form', async () => {
+    renderApp('#magic=');
+    expect(await screen.findByText('This signup link is incomplete or invalid.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Comunitis username')).not.toBeInTheDocument();
   });
 
   it('toggles the theme and persists it on the document', async () => {
