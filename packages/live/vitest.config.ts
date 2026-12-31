@@ -10,7 +10,9 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['test/**/*.test.ts'],
-    testTimeout: 30_000,
+    // The live suite performs sequential encrypted/graph link queries against
+    // a real testserver; allow headroom for the final notification projection.
+    testTimeout: 60_000,
     hookTimeout: 60_000,
   },
 });

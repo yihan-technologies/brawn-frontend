@@ -108,7 +108,7 @@ describe('queries and error messages', () => {
   });
 
   it('pins the current Brawn release and package keys', () => {
-    expect(BRAWN_VERSION).toBe('0.2.5');
+    expect(BRAWN_VERSION).toBe('0.2.7');
     expect(TRUSTED_PACKAGE_KEYS['io.comunitis.brawn']).toBe('GfDUAjr3ZsjJfiP4oCReTBqd9YyrZNo7sJCK2zy7Mv2z');
     expect(TRUSTED_PACKAGE_KEYS['io.comunitis.threads']).toBe('89ekDXKckiPAfR2qPGZrVzS5Usrcb6b7AqHoHKmJr5sN');
   });

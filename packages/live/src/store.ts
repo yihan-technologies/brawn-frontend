@@ -11,6 +11,7 @@ import {
   getWorkspaceRole,
   isWorkspaceRole,
   notificationKey,
+  WORKSPACE_ROLES,
   roleCan,
   validateBody,
   validateChannelMemberFields,
@@ -93,6 +94,13 @@ export class ComunitisBrawnStore implements BrawnStore {
   private realtimeTimer: ReturnType<typeof setTimeout> | null = null;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private stopped = false;
+  /**
+   * Workspace roles changed through the generic package role-binding API this
+   * session. Graph snapshots keep display links separate from authority; these
+   * entries project the newly authorized roles back into those compatibility
+   * links until the full binding catalog is loaded from the server.
+   */
+  private readonly workspaceRoleProjection = new Map<ThreadId, WorkspaceRole>();
 
   constructor(options: LiveStoreOptions) {
     this.client = options.client;
@@ -483,10 +491,34 @@ export class ComunitisBrawnStore implements BrawnStore {
         );
         if (owners.length <= 1) throw new Error('A workspace must keep at least one owner.');
       }
-      // The server's Brawn link policy is authoritative. A role update is a
-      // field update on the existing member -> org link; creating it is the
-      // initial grant. The owner/admin actor never sends a role for themselves
-      // unless the policy allows that exact transition.
+      // Workspace authority is now a generic Comunitis package role binding.
+      // Remove other workspace roles for this account and install the desired
+      // one atomically in the same rolebinding-only root block. The signed
+      // Brawn link policy checks the caller's grant authority server-side.
+      const accountId = target.body.accountId;
+      if (!/^\d+$/.test(accountId)) throw new Error('This member is not bound to a numeric Comunitis account.');
+      const packageId = 'io.comunitis.brawn';
+      const lines: string[] = [];
+      for (const candidate of WORKSPACE_ROLES) {
+        const fullRole = `pkg:${packageId}:${candidate}`;
+        if (candidate !== role) {
+          lines.push(`package.rolebinding.disable: ${packageId} | ${fullRole} | ${accountId} | workspace | ${this.rootId}`);
+        }
+      }
+      lines.push(
+        `package.rolebinding.enable: ${packageId} | pkg:${packageId}:${role} | ${accountId} | workspace | ${this.rootId} | ${this.accountId} | 0`,
+      );
+      await this.client.rootObjectWrite(lines.join('\n'), this.req);
+      this.workspaceRoleProjection.set(memberId, role);
+
+      // Migration dual-write: keep the legacy member link as display/legacy
+      // compatibility. Expressions give the binding precedence over this link.
+      // Refresh by deleting the old edge first; a same-pair field update can
+      // leave the from-side cache stale in current graph queries.
+      const legacy = this.state.links.find(
+        (link) => link.relation === 'workspaceMember' && link.from === memberId,
+      );
+      if (legacy) await this.deleteLinkRecord(legacy);
       await this.createRelation(
         'workspaceMember',
         memberId,
@@ -527,12 +559,24 @@ export class ComunitisBrawnStore implements BrawnStore {
   }
 
   private stateFromGraph(graph: WorkspaceGraph, revision: number): BrawnSnapshot {
+    const links = [...graph.links.filter((link) => link.relation !== 'workspaceMember')];
+    for (const [memberId, role] of this.workspaceRoleProjection) {
+      if (!graph.threads[memberId]) continue;
+      links.push({
+        id: `workspaceMember:${memberId}:${this.rootId}`,
+        relation: 'workspaceMember',
+        from: memberId,
+        to: this.rootId,
+        fields: { role },
+        createdAt: graph.threads[memberId]!.createdAt,
+      });
+    }
     return {
       version: 1,
       orgId: this.rootId,
       currentMemberId: this.currentMemberId,
       threads: graph.threads,
-      links: graph.links,
+      links,
       revision,
     };
   }

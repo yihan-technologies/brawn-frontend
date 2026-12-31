@@ -217,6 +217,18 @@ describe.runIf(canRun)('live Comunitis Brawn workspace', () => {
       ),
     );
 
+    // Package role bindings are accepted through the scoped rolebinding-only
+    // root-write path and can be revoked without a blanket root permission.
+    await first.client.rootObjectWrite(
+      `package.rolebinding.enable: io.comunitis.brawn | pkg:io.comunitis.brawn:member | 9001 | workspace | ${first.rootId} | ${first.accountId} | 0`,
+      opts,
+    );
+    await first.client.rootObjectWrite(
+      `package.rolebinding.disable: io.comunitis.brawn | pkg:io.comunitis.brawn:member | 9001 | workspace | ${first.rootId}`,
+      opts,
+    );
+
+
     const mentionId = await store.sendMessage({
       channelId: generalId,
       text: 'Welcome @maya, take a look at this.',

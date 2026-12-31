@@ -301,6 +301,12 @@ export async function bootstrapBrawnWorkspace(
       2,
       BigInt(input.accountId),
     );
+    // Generic Comunitis role binding is the authority. The 5008 member link
+    // below remains a migration/display mirror during the dual-read window.
+    await ctx.client.rootObjectWrite(
+      `package.rolebinding.enable: io.comunitis.brawn | pkg:io.comunitis.brawn:owner | ${input.accountId} | workspace | ${rootId} | ${input.accountId} | 0`,
+      { comunitiID: ctx.comunitiID, timeout: 60_000 },
+    );
     await createLink(
       ctx,
       LINK_TYPES.workspaceMember,

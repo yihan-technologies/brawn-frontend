@@ -1,9 +1,9 @@
 /** Live Comunitis transport constants for Brawn. */
 import { LINK_TYPES, THREAD_OBJECT_TYPE } from '@brawn/core';
 
-// Policy expressions / ACL links (Brawn 0.2.5) and protectedBody field 4
+// Policy expressions / ACL links (Brawn 0.2.7) and protectedBody field 4
 // (Threads 1.1.0) are released package tags fetched by live integration.
-export const BRAWN_VERSION = '0.2.5';
+export const BRAWN_VERSION = '0.2.7';
 export const THREADS_VERSION = '1.1.0';
 export const BRAWN_REPO = 'https://github.com/yihan-technologies/comunitis-package-brawn';
 export const THREADS_REPO = 'https://github.com/yihan-technologies/comunitis-package-threads';
